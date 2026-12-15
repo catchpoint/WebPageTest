@@ -42,7 +42,7 @@ class Caster
      *
      * @param bool $hasDebugInfo Whether the __debugInfo method exists on $obj or not
      */
-    public static function castObject(object $obj, string $class, bool $hasDebugInfo = false, string $debugClass = null): array
+    public static function castObject(object $obj, string $class, bool $hasDebugInfo = false, ?string $debugClass = null): array
     {
         if ($hasDebugInfo) {
             try {
@@ -55,10 +55,6 @@ class Caster
 
         $a = $obj instanceof \Closure ? [] : (array) $obj;
 
-        if ($obj instanceof \__PHP_Incomplete_Class) {
-            return $a;
-        }
-
         if ($a) {
             static $publicProperties = [];
             $debugClass = $debugClass ?? get_debug_type($obj);
@@ -66,13 +62,16 @@ class Caster
             $i = 0;
             $prefixedKeys = [];
             foreach ($a as $k => $v) {
-                if ("\0" !== ($k[0] ?? '')) {
+                if (str_starts_with($k, "\0~")) {
+                    // "\0~" is reserved for the virtual properties added by casters
+                    $prefixedKeys[$i] = self::PREFIX_DYNAMIC.$k;
+                } elseif ("\0" !== ($k[0] ?? '')) {
                     if (!isset($publicProperties[$class])) {
                         foreach ((new \ReflectionClass($class))->getProperties(\ReflectionProperty::IS_PUBLIC) as $prop) {
                             $publicProperties[$class][$prop->name] = true;
                         }
                     }
-                    if (!isset($publicProperties[$class][$k])) {
+                    if (!isset($publicProperties[$class][$k]) && !$obj instanceof \__PHP_Incomplete_Class) {
                         $prefixedKeys[$i] = self::PREFIX_DYNAMIC.$k;
                     }
                 } elseif ($debugClass !== $class && 1 === strpos($k, $class)) {
@@ -115,7 +114,7 @@ class Caster
      * @param array    $a                The array containing the properties to filter
      * @param int      $filter           A bit field of Caster::EXCLUDE_* constants specifying which properties to filter out
      * @param string[] $listedProperties List of properties to exclude when Caster::EXCLUDE_VERBOSE is set, and to preserve when Caster::EXCLUDE_NOT_IMPORTANT is set
-     * @param int      &$count           Set to the number of removed properties
+     * @param int|null &$count           Set to the number of removed properties
      */
     public static function filter(array $a, int $filter, array $listedProperties = [], ?int &$count = 0): array
     {
